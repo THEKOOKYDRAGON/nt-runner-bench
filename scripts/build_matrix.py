@@ -28,7 +28,7 @@ EXTRA_TARGETS = [
     ("go-kubernetes", "kubernetes/kubernetes", "9480e9938fca1537028d590d2e266f0b73108c19"),
 ]
 TOOLCHAINS = {
-    "node": "26.0.0", "node-website": "26.0.0", "node-ethereum": "22.23.5",
+    "node": "26.0.0", "node-website": "26.13.0", "node-ethereum": "22.23.5",
     "rust": "1.85.1", "rust-ruff": "1.100.0", "rust-nushell": "1.99.1",
     "java": "17.0.15+6", "java-spring": "25", "java-conductor": "25",
     "go": "1.26.0", "go-prometheus": "1.26.10", "go-kubernetes": "1.27.0",
