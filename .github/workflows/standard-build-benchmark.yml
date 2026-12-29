@@ -1,0 +1,109 @@
+name: Standard build performance
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner_labels:
+        description: 'JSON array of equivalent runner labels, e.g. ["monkci-ubuntu-24.04-4","avrea-label","depot-label"]'
+        required: true
+        type: string
+      repetitions:
+        description: 'Independent cold/warm pairs per target and runner (1–10)'
+        required: true
+        type: string
+        default: '1'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    name: Validate inputs
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.matrix.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create matrix
+        id: matrix
+        env:
+          RUNNER_LABELS: ${{ inputs.runner_labels }}
+          REPETITIONS: ${{ inputs.repetitions }}
+        run: python3 scripts/build_matrix.py
+
+  cold:
+    name: Cold ${{ matrix.target }} / ${{ matrix.runner }} / ${{ matrix.repeat }}
+    needs: prepare
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run cold workload and seed cache
+        uses: ./.github/actions/build-benchmark
+        with:
+          target: ${{ matrix.target }}
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          runner-label: ${{ matrix.runner }}
+          repeat: ${{ matrix.repeat }}
+          mode: cold
+
+  warm:
+    name: Warm ${{ matrix.target }} / ${{ matrix.runner }} / ${{ matrix.repeat }}
+    needs: [prepare, cold]
+    if: ${{ always() && needs.prepare.result == 'success' && needs.cold.result != 'cancelled' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Restore cache and run warm workload
+        uses: ./.github/actions/build-benchmark
+        with:
+          target: ${{ matrix.target }}
+          repository: ${{ matrix.repository }}
+          ref: ${{ matrix.ref }}
+          runner-label: ${{ matrix.runner }}
+          repeat: ${{ matrix.repeat }}
+          mode: warm
+
+  report:
+    name: Compare stage timings
+    needs: [prepare, cold, warm]
+    if: ${{ always() && needs.prepare.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download sample artifacts
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          pattern: build-metadata-*
+          path: build-results
+      - name: Publish comparison
+        run: python3 scripts/build_metrics.py compare build-results | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Report failed or cancelled jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          echo '### Job outcomes' >> "$GITHUB_STEP_SUMMARY"
+          if gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" \
+            --jq '.jobs[] | select((.name | startswith("Cold ")) or (.name | startswith("Warm "))) | select(.conclusion != "success") | "- \(.name): \(.conclusion // .status)"' \
+            > "$RUNNER_TEMP/failed-build-jobs.txt"; then
+            if test -s "$RUNNER_TEMP/failed-build-jobs.txt"; then
+              cat "$RUNNER_TEMP/failed-build-jobs.txt" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo 'All cold and warm jobs completed successfully.' >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo 'Unable to retrieve job outcomes; inspect the workflow jobs.' >> "$GITHUB_STEP_SUMMARY"
+          fi

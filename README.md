@@ -2,6 +2,8 @@
 
 Compare Linux x86-64 GitHub Actions runners with the same CPU, memory, filesystem and download workloads. Each selected runner produces raw output and a JSON summary; a separate job puts the results side by side in the workflow summary. Results describe the whole runner environment, including its disk and network, not just the CPU.
 
+For pinned real-world Node, Rust, C++, Java and Go builds, use the separate **Standard build performance** workflow. See [the build benchmark guide](docs/standard-build-benchmark.md) for cache behavior, runner inputs, sample counts and limitations.
+
 ## Run in GitHub Actions
 
 1. Create a GitHub repository and push this directory to it. Enable GitHub Actions and register any self-hosted runners you want to test.

@@ -1,0 +1,214 @@
+name: Standard build benchmark
+description: Run one pinned workload using a fresh dependency cache or a seeded cache.
+inputs:
+  target:
+    required: true
+    description: Workload identifier
+  repository:
+    required: true
+    description: Public upstream repository
+  ref:
+    required: true
+    description: Immutable upstream commit
+  runner-label:
+    required: true
+    description: Selected runner label
+  repeat:
+    required: true
+    description: Repetition number
+  mode:
+    required: true
+    description: cold or warm
+runs:
+  using: composite
+  steps:
+    - name: Prepare isolated cache and identify sample
+      shell: bash
+      env:
+        BENCH_LABEL: ${{ inputs.runner-label }}
+        BENCH_REPEAT: ${{ inputs.repeat }}
+        BENCH_TARGET: ${{ inputs.target }}
+        BENCH_MODE: ${{ inputs.mode }}
+        BENCH_REPOSITORY: ${{ inputs.repository }}
+        BENCH_REF: ${{ inputs.ref }}
+      run: |
+        set -euo pipefail
+        test "$(uname -s)" = Linux && test "$(uname -m)" = x86_64
+        test "$BENCH_MODE" = cold || test "$BENCH_MODE" = warm
+        label_digest=$(printf '%s' "$BENCH_LABEL" | sha256sum | cut -c1-16)
+        key="standard-build-v1-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-${BENCH_TARGET}-${label_digest}-${BENCH_REPEAT}"
+        cache_dir="$GITHUB_WORKSPACE/.benchmark-cache/$key"
+        rm -rf -- "$cache_dir"
+        results_dir="$RUNNER_TEMP/standard-build-benchmark-results/$key-$BENCH_MODE"
+        mkdir -p "$cache_dir" "$results_dir"
+        {
+          echo "BENCH_CACHE_DIR=$cache_dir"
+          echo "BENCH_CACHE_KEY=$key"
+          echo "BENCH_TARGET=$BENCH_TARGET"
+          echo "BENCH_RESULTS_DIR=$results_dir"
+          echo "BENCH_LABEL=$BENCH_LABEL"
+          echo "BENCH_REPEAT=$BENCH_REPEAT"
+          echo "BENCH_MODE=$BENCH_MODE"
+          echo "BENCH_REPOSITORY=$BENCH_REPOSITORY"
+          echo "BENCH_REF=$BENCH_REF"
+          echo "npm_config_cache=$cache_dir/npm"
+          echo "CARGO_HOME=$cache_dir/cargo"
+          echo "GOMODCACHE=$cache_dir/go-mod"
+          echo "GOCACHE=$cache_dir/go-build"
+          echo "GOTOOLCHAIN=local"
+          echo "GRADLE_USER_HOME=$cache_dir/gradle"
+          echo "CCACHE_DIR=$cache_dir/ccache"
+          echo "CCACHE_BASEDIR=$GITHUB_WORKSPACE/build-target"
+          echo "CCACHE_COMPILERCHECK=content"
+        } >> "$GITHUB_ENV"
+    - name: Checkout pinned upstream source
+      uses: actions/checkout@v4
+      with:
+        repository: ${{ inputs.repository }}
+        ref: ${{ inputs.ref }}
+        path: build-target
+        persist-credentials: false
+    - name: Set up Node
+      if: inputs.target == 'node'
+      uses: actions/setup-node@v4
+      with:
+        node-version: '26.0.0'
+    - name: Set up Rust
+      if: inputs.target == 'rust'
+      uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31
+      with:
+        toolchain: '1.85.1'
+    - name: Set up Java
+      if: inputs.target == 'java'
+      uses: actions/setup-java@v4
+      with:
+        distribution: temurin
+        java-version: '17.0.15+6'
+    - name: Set up Go
+      if: inputs.target == 'go'
+      uses: actions/setup-go@v5
+      with:
+        go-version: '1.26.0'
+        cache: false
+    - name: Start cache restore timing
+      if: inputs.mode == 'warm'
+      shell: bash
+      run: python3 "$GITHUB_WORKSPACE/scripts/build_metrics.py" mark cache_restore
+    - name: Restore cache
+      id: restore
+      if: inputs.mode == 'warm'
+      uses: actions/cache/restore@v4
+      with:
+        path: |
+          ${{ env.BENCH_CACHE_DIR }}/npm
+          ${{ env.BENCH_CACHE_DIR }}/cargo/registry
+          ${{ env.BENCH_CACHE_DIR }}/cargo/git
+          ${{ env.BENCH_CACHE_DIR }}/go-mod
+          ${{ env.BENCH_CACHE_DIR }}/go-build
+          ${{ env.BENCH_CACHE_DIR }}/gradle/caches
+          ${{ env.BENCH_CACHE_DIR }}/gradle/wrapper
+          ${{ env.BENCH_CACHE_DIR }}/ccache
+        key: ${{ env.BENCH_CACHE_KEY }}
+        fail-on-cache-miss: true
+    - name: Finish cache restore timing
+      if: always() && inputs.mode == 'warm'
+      shell: bash
+      env:
+        CACHE_OUTCOME: ${{ steps.restore.outcome }}
+      run: python3 "$GITHUB_WORKSPACE/scripts/build_metrics.py" finish cache_restore "$CACHE_OUTCOME"
+    - name: Verify warm cache
+      if: inputs.mode == 'warm'
+      shell: bash
+      env:
+        CACHE_HIT: ${{ steps.restore.outputs.cache-hit }}
+      run: test "$CACHE_HIT" = true
+    - name: Record machine and source metadata
+      shell: bash
+      working-directory: build-target
+      env:
+        BENCH_LABEL: ${{ inputs.runner-label }}
+        BENCH_REPEAT: ${{ inputs.repeat }}
+        BENCH_MODE: ${{ inputs.mode }}
+      run: |
+        {
+          printf 'runner label: %s\nmode: %s\nrepeat: %s\ntarget: %s\n' "$BENCH_LABEL" "$BENCH_MODE" "$BENCH_REPEAT" "$BENCH_TARGET"
+          printf 'source SHA: '; git rev-parse HEAD
+          uname -a
+          cat /etc/os-release
+          lscpu || true
+          free -h || true
+          df -h .
+          node --version 2>/dev/null || true
+          rustc --version 2>/dev/null || true
+          cargo --version 2>/dev/null || true
+          java -version 2>&1 || true
+          go version 2>/dev/null || true
+          cmake --version 2>/dev/null | head -1 || true
+          c++ --version 2>/dev/null | head -1 || true
+        } > "$BENCH_RESULTS_DIR/metadata.txt"
+        python3 "$GITHUB_WORKSPACE/scripts/build_metrics.py" metadata
+    - name: Install dependencies
+      shell: bash
+      working-directory: build-target
+      run: python3 "$GITHUB_WORKSPACE/scripts/build_metrics.py" run install bash "$GITHUB_WORKSPACE/scripts/build_workload.sh" install
+    - name: Record installed tool versions
+      shell: bash
+      working-directory: build-target
+      run: |
+        {
+          node --version 2>/dev/null || true
+          npm --version 2>/dev/null || true
+          rustc --version 2>/dev/null || true
+          cargo --version 2>/dev/null || true
+          java -version 2>&1 || true
+          go version 2>/dev/null || true
+          g++-13 --version 2>/dev/null | head -1 || true
+          cmake --version 2>/dev/null | head -1 || true
+          ninja --version 2>/dev/null || true
+          ccache --version 2>/dev/null | head -1 || true
+        } > "$BENCH_RESULTS_DIR/tool-versions.txt"
+    - name: Compile
+      shell: bash
+      working-directory: build-target
+      run: python3 "$GITHUB_WORKSPACE/scripts/build_metrics.py" run build bash "$GITHUB_WORKSPACE/scripts/build_workload.sh" build
+    - name: Run tests
+      shell: bash
+      working-directory: build-target
+      run: python3 "$GITHUB_WORKSPACE/scripts/build_metrics.py" run test bash "$GITHUB_WORKSPACE/scripts/build_workload.sh" test
+    - name: Cache statistics
+      if: always() && inputs.target == 'cpp'
+      shell: bash
+      run: ccache --show-stats || true
+    - name: Start cache save timing
+      if: inputs.mode == 'cold'
+      shell: bash
+      run: python3 "$GITHUB_WORKSPACE/scripts/build_metrics.py" mark cache_save
+    - name: Save cache
+      id: save
+      if: inputs.mode == 'cold'
+      uses: actions/cache/save@v4
+      with:
+        path: |
+          ${{ env.BENCH_CACHE_DIR }}/npm
+          ${{ env.BENCH_CACHE_DIR }}/cargo/registry
+          ${{ env.BENCH_CACHE_DIR }}/cargo/git
+          ${{ env.BENCH_CACHE_DIR }}/go-mod
+          ${{ env.BENCH_CACHE_DIR }}/go-build
+          ${{ env.BENCH_CACHE_DIR }}/gradle/caches
+          ${{ env.BENCH_CACHE_DIR }}/gradle/wrapper
+          ${{ env.BENCH_CACHE_DIR }}/ccache
+        key: ${{ env.BENCH_CACHE_KEY }}
+    - name: Finish cache save timing
+      if: always() && inputs.mode == 'cold'
+      shell: bash
+      env:
+        CACHE_OUTCOME: ${{ steps.save.outcome }}
+      run: python3 "$GITHUB_WORKSPACE/scripts/build_metrics.py" finish cache_save "$CACHE_OUTCOME"
+    - name: Upload environment metadata
+      if: always()
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-metadata-${{ inputs.mode }}-${{ env.BENCH_CACHE_KEY }}
+        path: ${{ env.BENCH_RESULTS_DIR }}/
+        if-no-files-found: warn
+        retention-days: 30
