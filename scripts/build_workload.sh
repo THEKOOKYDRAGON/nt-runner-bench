@@ -43,7 +43,7 @@ case "${BENCH_TARGET:?}:${1:?stage required}" in
     ;;
   cpp-opencv:build)
     cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
-      -DBUILD_LIST=core,imgproc,imgcodecs -DBUILD_TESTS=ON -DBUILD_PERF_TESTS=OFF \
+      -DBUILD_LIST=core,imgproc,imgcodecs,ts -DBUILD_TESTS=ON -DBUILD_PERF_TESTS=OFF \
       -DBUILD_EXAMPLES=OFF -DBUILD_opencv_apps=OFF -DWITH_IPP=OFF \
       -DWITH_FFMPEG=OFF -DWITH_OPENCL=OFF -DCMAKE_CXX_COMPILER=g++-13 \
       -DCMAKE_C_COMPILER=gcc-13 -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
