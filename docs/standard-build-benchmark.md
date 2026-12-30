@@ -44,7 +44,7 @@ The `targets` workflow input accepts a JSON array of target IDs. Leave it blank 
 | Target ID | Upstream and pinned commit | Workload scope |
 | --- | --- | --- |
 | `node-website` | [nodejs/nodejs.org](https://github.com/nodejs/nodejs.org/tree/5a995877ff897ef4c69e76f483dd6836f86b7f37) | pnpm install, website build and unit tests |
-| `node-ethereum` | [ethereum/ethereum-org-website](https://github.com/ethereum/ethereum-org-website/tree/26880cd95bd4878d64705b57793fb338d5cab5fb) | pnpm install, English-locale build with mock data, unit tests |
+| `node-ethereum` | [ethereum/ethereum-org-website](https://github.com/ethereum/ethereum-org-website/tree/26880cd95bd4878d64705b57793fb338d5cab5fb) | pnpm install, English-locale build with mock data and 8 GiB Node heap limit, unit tests |
 | `rust-ruff` | [astral-sh/ruff](https://github.com/astral-sh/ruff/tree/a9021780829f902e04e3ab0f1991c66e1f09c220) | Cargo fetch, release build and tests of `ruff` package |
 | `rust-nushell` | [nushell/nushell](https://github.com/nushell/nushell/tree/34843aa109ed922699c4a9d17d7747205d728177) | Cargo fetch, release build of `nu`, tests of `nu-cli` package |
 | `cpp-opencv` | [opencv/opencv](https://github.com/opencv/opencv/tree/51dbdba9f5e4e3e5611e8025b24b26debf56d045) | Core, imgproc and imgcodecs; selected core matrix tests |
@@ -64,4 +64,4 @@ For an initial smoke test select one target (for example `["rust-ruff"]`), one a
 
 The new Node targets use their respective pinned pnpm versions and store dependencies under the benchmark cache directory. Rust, Go, Java and C++ use the isolated caches described above. `go-kubernetes` uses the repository's vendored dependencies; its install stage measures dependency package loading, not a network download. `cpp-duckdb` uses a SQL smoke test rather than a full test suite. Toolchains can differ between targets to meet upstream requirements, so compare a target across providers rather than across different projects. Compiler, dependency and provider-level caches still need inspection: in particular, the earlier Avrea C++ measurements used remote compiler-cache hits even in cold-labelled jobs.
 
-The new commands are based on upstream source configuration, but **have not yet been smoke-tested on CI**. Projects may require additional setup or external services; inspect the individual job logs and resolve failures before interpreting results. An untested target is not a measured benchmark result.
+The initial GitHub smoke tests passed all ten targets after correcting the Node.js website toolchain and OpenCV test-support configuration. The first Ethereum.org runs on Monk CI 4-vCPU and Avrea 4-vCPU failed with a JavaScript heap out-of-memory error; its build now uses the same explicit 8 GiB heap limit on all providers and needs a fresh comparison. Projects can require additional setup or external services; inspect job logs and resolve failures before interpreting results.

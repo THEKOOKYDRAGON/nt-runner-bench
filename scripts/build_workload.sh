@@ -30,7 +30,7 @@ case "${BENCH_TARGET:?}:${1:?stage required}" in
     pnpm install --frozen-lockfile --store-dir "$BENCH_CACHE_DIR/pnpm-store" ;;
   node-website:build) pnpm run build ;;
   node-website:test) pnpm run test ;;
-  node-ethereum:build) USE_MOCK_DATA=true NEXT_PUBLIC_BUILD_LOCALES=en pnpm run build ;;
+  node-ethereum:build) NODE_OPTIONS=--max-old-space-size=8192 USE_MOCK_DATA=true NEXT_PUBLIC_BUILD_LOCALES=en pnpm run build ;;
   node-ethereum:test) USE_MOCK_DATA=true pnpm run test:unit ;;
   rust-ruff:install|rust-nushell:install) cargo fetch --locked ;;
   rust-ruff:build) cargo build --release --locked -p ruff ;;
