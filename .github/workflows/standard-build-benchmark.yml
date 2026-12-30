@@ -7,8 +7,13 @@ on:
         description: 'JSON array of equivalent runner labels, e.g. ["monkci-ubuntu-24.04-4","avrea-label","depot-label"]'
         required: true
         type: string
+      targets:
+        description: 'Optional JSON array of target IDs; blank runs the original five'
+        required: false
+        type: string
+        default: ''
       repetitions:
-        description: 'Independent cold/warm pairs per target and runner (1–10)'
+        description: 'Cold/warm pairs per target and runner (1–10; max 256 jobs per matrix)'
         required: true
         type: string
         default: '1'
@@ -30,6 +35,7 @@ jobs:
         env:
           RUNNER_LABELS: ${{ inputs.runner_labels }}
           REPETITIONS: ${{ inputs.repetitions }}
+          TARGETS: ${{ inputs.targets }}
         run: python3 scripts/build_matrix.py
 
   cold:
@@ -40,13 +46,16 @@ jobs:
       max-parallel: 20
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: Run cold workload and seed cache
         uses: ./.github/actions/build-benchmark
         with:
           target: ${{ matrix.target }}
+          language: ${{ matrix.language }}
+          toolchain: ${{ matrix.toolchain }}
+          pnpm: ${{ matrix.pnpm }}
           repository: ${{ matrix.repository }}
           ref: ${{ matrix.ref }}
           runner-label: ${{ matrix.runner }}
@@ -62,13 +71,16 @@ jobs:
       max-parallel: 20
       matrix: ${{ fromJSON(needs.prepare.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 90
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
       - name: Restore cache and run warm workload
         uses: ./.github/actions/build-benchmark
         with:
           target: ${{ matrix.target }}
+          language: ${{ matrix.language }}
+          toolchain: ${{ matrix.toolchain }}
+          pnpm: ${{ matrix.pnpm }}
           repository: ${{ matrix.repository }}
           ref: ${{ matrix.ref }}
           runner-label: ${{ matrix.runner }}
